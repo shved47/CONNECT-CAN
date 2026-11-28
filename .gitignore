@@ -1,0 +1,26 @@
+# Participant-level and raw data
+data/
+derived/
+results/
+logs/
+*.nii
+*.nii.gz
+*.mgz
+*.stats
+*.xlsx
+
+# Participant lists
+pilot_subjects.txt
+*exclusion_ids*.txt
+*subject_registry*.csv
+
+# R temporary files
+.Rhistory
+.RData
+.Rproj.user/
+.Renviron
+
+# Credentials
+.env
+*.pem
+*.key

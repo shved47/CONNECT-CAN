@@ -1,0 +1,317 @@
+---
+title: "CONNECT-CAN | Technical pilot: alcohol groups and reserved subject IDs"
+author: "CONNECT-CAN"
+date: "2026-11-12"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+---
+
+## Aim and safeguards
+
+This script selects a **technical** 20+20 pilot based on reported drinking frequency, among participants who explicitly report **never using cannabis** (`MJ1 == "NO"`) and **no lifetime use of any of the nine specified other drug categories** (`DR1_`, `DR1_2` ... `DR1_9`).
+
+* **Low alcohol:** `AL4e3` reports `Never` or `1 to 2 days per year` (at most ~2 drinking days/year).
+* **Regular alcohol:** `AL4e3` reports at least `1 day per week` (at least ~52 drinking days/year).
+* The intermediary frequencies are intentionally not grouped.
+* This is **not** a test of an alcohol-effect hypothesis. Group labels refer to self-reported drinking frequency, not alcohol-use-disorder diagnoses.
+* A **persistent pilot-ID registry** is created and must be applied to the **main CONNECT-CAN** dataset before its final group formation and statistical models. The registry is not overwritten by rerunning the notebook.
+
+The script does not need FreeSurfer installed. It selects HCP Subject IDs for downloading FreeSurfer-derived `.stats` files later. MRI package availability must be checked separately.
+
+## Setup
+
+Place the two input files alongside this `.Rmd`, or change the paths below. When running in RStudio, use **Knit** or **Run All**. Packages: `readr`, `readxl`, `dplyr`, `tidyr`, `stringr`, `knitr`.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = TRUE)
+```
+
+```{r configuration}
+library(readr)
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(stringr)
+
+hcp_file <- "HCP_YA_subjects_2025_11_05_15_51_00.csv"
+ssaga_file <- "S1200_SSAGA_Raw_Released_Distribution_Sept2017.xlsx"
+
+output_dir <- "derived/pilot_subject_selection_alcohol"
+registry_dir <- "derived/pilot_registry"
+registry_file <- file.path(registry_dir, "pilot_subject_registry.csv")
+exclusion_file <- file.path(registry_dir, "CONNECT_CAN_pilot_exclusion_ids.txt")
+
+n_per_group <- 20L
+random_seed <- 20261112L
+
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+dir.create(registry_dir, showWarnings = FALSE, recursive = TRUE)
+```
+
+## Read inputs and check keys
+
+```{r load-inputs}
+hcp <- read_csv(
+  hcp_file,
+  col_types = cols(Subject = col_character(), .default = col_guess()),
+  show_col_types = FALSE
+) %>% mutate(Subject = str_trim(Subject))
+
+ssaga <- read_excel(ssaga_file, sheet = "fullssaga.csv", col_types = "text") %>%
+  mutate(Subject = str_trim(as.character(Subject)))
+
+drug_vars <- c("DR1_", paste0("DR1_", 2:9))
+required_hcp <- c(
+  "Subject", "Age", "Gender", "3T_Full_MR_Compl", "T1_Count",
+  "SSAGA_Compl", "SSAGA_Mj_Compl", "Flanker_AgeAdj", "PicSeq_AgeAdj",
+  "CardSort_AgeAdj", "ListSort_AgeAdj", "FS_IntraCranial_Vol"
+)
+required_ssaga <- c("Subject", "MJ1", "AL4e3", drug_vars)
+
+missing_hcp <- setdiff(required_hcp, names(hcp))
+missing_ssaga <- setdiff(required_ssaga, names(ssaga))
+if (length(missing_hcp) || length(missing_ssaga)) {
+  stop("Missing HCP columns: ", paste(missing_hcp, collapse = ", "),
+       "; missing SSAGA columns: ", paste(missing_ssaga, collapse = ", "))
+}
+if (anyNA(hcp$Subject) || anyNA(ssaga$Subject) ||
+    anyDuplicated(hcp$Subject) || anyDuplicated(ssaga$Subject)) {
+  stop("Missing or duplicate Subject IDs. Fix input data before joining.")
+}
+
+# Save audit of original coded responses before applying any recoding.
+raw_categories <- ssaga %>%
+  select(all_of(c("MJ1", "AL4e3", drug_vars))) %>%
+  pivot_longer(everything(), names_to = "Variable", values_to = "Raw_value") %>%
+  mutate(Raw_value = if_else(is.na(Raw_value) | str_trim(Raw_value) == "",
+                             "<MISSING>", Raw_value)) %>%
+  count(Variable, Raw_value, name = "N") %>%
+  arrange(Variable, desc(N))
+write_csv(raw_categories, file.path(output_dir, "ssaga_response_audit.csv"))
+print(raw_categories, n = Inf)
+```
+
+## Define groups conservatively
+
+Only explicit `NO` is accepted as no lifetime exposure. Missing values and `MJ1 = 8` are **unknown**, not `NO`. Unexpected values for other drug variables stop the analysis pending a codebook check. Frequencies are used as categories and do not require estimating annual alcohol volume.
+
+```{r classify}
+recode_yes_no <- function(x, variable) {
+  x <- str_to_upper(str_trim(as.character(x)))
+  x[x == ""] <- NA_character_
+  if (variable == "MJ1") x[x == "8"] <- NA_character_
+  unrecognized <- unique(x[!is.na(x) & !(x %in% c("YES", "NO"))])
+  if (length(unrecognized)) {
+    stop("Unexpected category for ", variable, ": ",
+         paste(unrecognized, collapse = ", "),
+         ". Consult ssaga_response_audit.csv and the codebook.")
+  }
+  ifelse(is.na(x), NA, x == "YES")
+}
+
+ssaga_selected <- ssaga %>% select(all_of(required_ssaga))
+for (v in c("MJ1", drug_vars)) {
+  ssaga_selected[[paste0(v, "_yes")]] <- recode_yes_no(ssaga_selected[[v]], v)
+}
+
+merged <- hcp %>%
+  left_join(ssaga_selected, by = "Subject", relationship = "one-to-one") %>%
+  mutate(
+    Age_mid = case_when(
+      Age == "22-25" ~ 23.5,
+      Age == "26-30" ~ 28,
+      Age == "31-35" ~ 33,
+      TRUE ~ NA_real_
+    ),
+    Technical_Eligible =
+      `3T_Full_MR_Compl` == TRUE &
+      !is.na(T1_Count) & T1_Count >= 1 &
+      SSAGA_Compl == TRUE & SSAGA_Mj_Compl == TRUE &
+      !is.na(Age_mid) & !is.na(Gender) &
+      !is.na(Flanker_AgeAdj) & !is.na(PicSeq_AgeAdj) &
+      !is.na(CardSort_AgeAdj) & !is.na(ListSort_AgeAdj) &
+      !is.na(FS_IntraCranial_Vol)
+  )
+
+# Require explicit NO on ALL assessed illicit-drug items.
+drug_flag_cols <- paste0(drug_vars, "_yes")
+merged <- merged %>%
+  mutate(
+    Cannabis_Never = MJ1_yes == FALSE,
+    Other_Drugs_Never = if_all(
+      all_of(drug_flag_cols), ~ !is.na(.x) & .x == FALSE
+    ),
+    Alcohol_Frequency = str_to_lower(str_squish(as.character(AL4e3))),
+    Pilot_Group = case_when(
+      Technical_Eligible == TRUE & Cannabis_Never == TRUE &
+        Other_Drugs_Never == TRUE &
+        Alcohol_Frequency %in% c("never", "1 to 2 days per year") ~
+        "Low_alcohol_0_to_2_days_year",
+      Technical_Eligible == TRUE & Cannabis_Never == TRUE &
+        Other_Drugs_Never == TRUE &
+        Alcohol_Frequency %in% c(
+          "1 day per week", "2 days per week", "3 days per week",
+          "4 days per week", "5-6 days per week", "every day"
+        ) ~ "Regular_alcohol_weekly_or_more",
+      TRUE ~ NA_character_
+    )
+  )
+
+eligible_pool <- merged %>% filter(!is.na(Pilot_Group))
+expected_groups <- c(
+  "Low_alcohol_0_to_2_days_year",
+  "Regular_alcohol_weekly_or_more"
+)
+
+availability <- tibble(Pilot_Group = expected_groups) %>%
+  left_join(eligible_pool %>% count(Pilot_Group, name = "N_available"),
+            by = "Pilot_Group") %>%
+  mutate(
+    N_available = replace_na(N_available, 0L),
+    N_requested = n_per_group,
+    Enough = N_available >= N_requested
+  )
+print(availability)
+write_csv(availability, file.path(output_dir, "pilot_group_availability.csv"))
+write_csv(eligible_pool, file.path(output_dir, "pilot_pool_eligible.csv"))
+```
+
+## Freeze pilot IDs and protect the main analysis
+
+The registry below is **persistent**. If it already exists, this run checks it and **reuses the same reserved IDs** rather than silently drawing a new sample. Never delete the registry to get a different random draw without explicitly documenting a new pilot version. Keep this folder under version control or in a backed-up study directory.
+
+```{r reserve-pilot-ids}
+if (file.exists(registry_file)) {
+  registry <- read_csv(
+    registry_file,
+    col_types = cols(.default = col_character()),
+    show_col_types = FALSE
+  )
+  if (!all(c("Subject", "Pilot_Group") %in% names(registry))) {
+    stop("Existing pilot registry lacks Subject or Pilot_Group columns.")
+  }
+  if (anyNA(registry$Subject) || anyDuplicated(registry$Subject)) {
+    stop("Duplicate/missing Subject in pilot registry.")
+  }
+  if (!all(registry$Pilot_Group %in% expected_groups)) {
+    stop("Existing registry has groups from another pilot. Review it manually; do not overwrite.")
+  }
+  missing_registry_subjects <- setdiff(registry$Subject, eligible_pool$Subject)
+  if (length(missing_registry_subjects)) {
+    stop("Reserved pilot subjects no longer meet eligibility: ",
+         paste(missing_registry_subjects, collapse = ", "),
+         ". Resolve changes before proceeding; registry not overwritten.")
+  }
+  pilot_subjects <- eligible_pool %>%
+    inner_join(registry %>% select(Subject, Pilot_Group),
+               by = c("Subject", "Pilot_Group"))
+  if (nrow(pilot_subjects) != nrow(registry)) {
+    stop("Existing registry has changed group assignments. No new sample drawn.")
+  }
+  message("Existing pilot registry found: reusing frozen subject selection.")
+} else {
+  if (any(!availability$Enough)) {
+    stop("Not enough participants for ", n_per_group, "+", n_per_group,
+         ". Check pilot_group_availability.csv; no pilot IDs were reserved.")
+  }
+  set.seed(random_seed)
+  pilot_subjects <- eligible_pool %>%
+    group_by(Pilot_Group) %>%
+    slice_sample(n = n_per_group) %>%
+    ungroup() %>%
+    arrange(Pilot_Group, Subject)
+
+  stopifnot(nrow(pilot_subjects) == 2L * n_per_group,
+            all(pilot_subjects$Cannabis_Never),
+            all(pilot_subjects$Other_Drugs_Never))
+
+  registry <- pilot_subjects %>%
+    transmute(
+      Subject,
+      Pilot_Group,
+      Pilot_Purpose = "CONNECT_CAN_technical_pipeline_validation",
+      Reserved_On = "2026-11-12",
+      Exclude_From_Main_Analysis = "TRUE"
+    )
+  write_csv(registry, registry_file)
+}
+
+# Generate a stable, easy-to-load exclusion file for ALL main analyses.
+# If registry contains earlier reserved IDs, all are excluded (not just today's sample).
+write_lines(sort(unique(registry$Subject)), exclusion_file)
+
+pilot_subjects <- pilot_subjects %>% arrange(Pilot_Group, Subject)
+write_lines(as.character(pilot_subjects$Subject),
+            file.path(output_dir, "pilot_subjects.txt"))
+
+metadata_cols <- c(
+  "Subject", "Pilot_Group", "Age", "Age_mid", "Gender",
+  "3T_Full_MR_Compl", "T1_Count", "SSAGA_Compl", "SSAGA_Mj_Compl",
+  "MJ1", "AL4e3", drug_vars, "Flanker_AgeAdj", "PicSeq_AgeAdj",
+  "CardSort_AgeAdj", "ListSort_AgeAdj", "FS_IntraCranial_Vol"
+)
+write_csv(pilot_subjects %>% select(all_of(metadata_cols)),
+          file.path(output_dir, "pilot_subjects_metadata.csv"))
+
+qc_summary <- pilot_subjects %>%
+  group_by(Pilot_Group) %>%
+  summarise(
+    N = n(),
+    N_female = sum(Gender == "F", na.rm = TRUE),
+    N_male = sum(Gender == "M", na.rm = TRUE),
+    Mean_age_mid = mean(Age_mid, na.rm = TRUE),
+    Mean_Flanker = mean(Flanker_AgeAdj, na.rm = TRUE),
+    Mean_PicSeq = mean(PicSeq_AgeAdj, na.rm = TRUE),
+    Mean_ICV = mean(FS_IntraCranial_Vol, na.rm = TRUE),
+    .groups = "drop"
+  )
+print(qc_summary)
+write_csv(qc_summary, file.path(output_dir, "pilot_subjects_qc_summary.csv"))
+
+stopifnot(!anyDuplicated(pilot_subjects$Subject),
+          all(pilot_subjects$Subject %in% registry$Subject))
+
+cat("Pilot IDs reserved:", nrow(pilot_subjects), "\n")
+cat("Registry:", registry_file, "\n")
+cat("Exclusion list:", exclusion_file, "\n")
+cat("HPC download list:", file.path(output_dir, "pilot_subjects.txt"), "\n")
+```
+
+## Mandatory step for the **main** CONNECT-CAN analysis
+
+Apply the next code **before** creating cannabis groups, summaries, regression datasets, or model fitting. Use it with any main analysis dataframe that has a `Subject` column. This prevents overlap even when the same participants would otherwise qualify as never-users/controls.
+
+```{r example-main-analysis-exclusion, eval=FALSE}
+# Example: start with the full merged HCP + SSAGA data frame.
+main_data <- data_merged
+
+pilot_ids <- read_lines(
+  "derived/pilot_registry/CONNECT_CAN_pilot_exclusion_ids.txt"
+)
+pilot_ids <- unique(str_trim(pilot_ids))
+
+main_before <- n_distinct(main_data$Subject)
+main_data <- main_data %>%
+  mutate(Subject = as.character(Subject)) %>%
+  filter(!Subject %in% pilot_ids)
+main_after <- n_distinct(main_data$Subject)
+
+cat("Unique pilot subjects removed from main dataset:",
+    main_before - main_after, "\n")
+stopifnot(!any(main_data$Subject %in% pilot_ids))
+
+# Only AFTER this point: construct main cannabis groups and models.
+```
+
+**Important:** The `pilot_subjects.txt` file is for HPC imaging downloads; the `CONNECT_CAN_pilot_exclusion_ids.txt` file is the permanent exclusion list for the main CONNECT-CAN analyses. They currently refer to the same participants, but have different purposes.
+
+## Interpretation / limitations
+
+* All participants in this technical pilot report never using cannabis. Consequently, they **could otherwise be part of the main never-user controls**, and exclusion by ID is necessary.
+* Never using the specified `DR1_*` illicit drugs does **not** imply absence of alcohol/tobacco use or absence of a psychiatric disorder; do not call them *healthy controls*.
+* Alcohol exposures are self-reported categories; no causal interpretation of small pilot group contrasts is intended.
+* HCP 2025 MRI and S1200 SSAGA variables come from different release vintages; confirm subject matching and interpret this as a technical pipeline test rather than a validated contemporary exposure model.
+* If the downstream main analysis uses family clustering, preserve `Family_ID` and handle dependencies as prespecified. Reserving individual pilot IDs does not remove their relatives automatically.
