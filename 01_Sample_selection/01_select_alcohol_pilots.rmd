@@ -60,6 +60,22 @@ hcp <- read_csv(
   show_col_types = FALSE
 ) %>% mutate(Subject = str_trim(Subject))
 
+# Accept standard logical encodings without assuming CSV column type inference.
+# This prevents TRUE/FALSE, 1/0, or YES/NO columns from being misclassified.
+hcp <- hcp %>%
+  mutate(
+    across(
+      all_of(c("3T_Full_MR_Compl", "SSAGA_Compl", "SSAGA_Mj_Compl")),
+      ~ {
+        x <- str_to_upper(str_trim(as.character(.x)))
+        case_when(x %in% c("TRUE", "T", "YES", "Y", "1") ~ TRUE,
+                  x %in% c("FALSE", "F", "NO", "N", "0") ~ FALSE,
+                  TRUE ~ NA)
+      }
+    ),
+    T1_Count = suppressWarnings(as.numeric(T1_Count))
+  )
+
 ssaga <- read_excel(ssaga_file, sheet = "fullssaga.csv", col_types = "text") %>%
   mutate(Subject = str_trim(as.character(Subject)))
 
