@@ -43,29 +43,29 @@ done
 
 OUT="$OUTPUT_DIR/CONNECT_CAN_PFC_ROIs_subject_${SUBJECT}_Figure1.png"
 "${IM[@]}" -size 2520x1790 xc:white \
-  -font Nunito-Sans-Bold -fill '#1D2939' -pointsize 58 \
+  -font DejaVu-Sans-Bold -fill '#1D2939' -pointsize 58 \
   -gravity northwest -annotate +90+49 'CONNECT-CAN aggregated PFC ROI' \
-  -font Nunito-Sans -fill '#475467' -pointsize 28 \
+  -font DejaVu-Sans -fill '#475467' -pointsize 28 \
   -annotate +90+123 'FreeSurfer Desikan-Killiany atlas | Subject 111716 | Inflated surface' \
   "$TMP/lh_lateral.png" -geometry +90+200 -composite \
   "$TMP/lh_medial.png"  -geometry +1290+200 -composite \
   "$TMP/rh_lateral.png" -geometry +90+875 -composite \
   "$TMP/rh_medial.png"  -geometry +1290+875 -composite \
-  -fill '#1D2939' -font Nunito-Sans-Bold -pointsize 32 \
+  -fill '#1D2939' -font DejaVu-Sans-Bold -pointsize 32 \
   -annotate +92+765 'A. Left hemisphere - lateral' \
   -annotate +1292+765 'B. Left hemisphere - medial' \
   -annotate +92+1440 'C. Right hemisphere - lateral' \
   -annotate +1292+1440 'D. Right hemisphere - medial' \
-  -fill '#475467' -font Nunito-Sans -pointsize 29 \
+  -fill '#475467' -font DejaVu-Sans -pointsize 29 \
   -annotate +93+1550 'Cortical thickness ROIs (bilateral):' \
   -fill '#3070BC' -draw 'roundrectangle 700,1548 752,1600 9,9' \
   -fill '#189A7E' -draw 'roundrectangle 1150,1548 1202,1600 9,9' \
   -fill '#E2962C' -draw 'roundrectangle 1600,1548 1652,1600 9,9' \
   -fill '#9D5DAB' -draw 'roundrectangle 2020,1548 2072,1600 9,9' \
-  -fill '#1D2939' -font Nunito-Sans-Bold -pointsize 32 \
+  -fill '#1D2939' -font DejaVu-Sans-Bold -pointsize 32 \
   -annotate +769+1552 'DLPFC' -annotate +1219+1552 'VLPFC' \
   -annotate +1669+1552 'OFC' -annotate +2089+1552 'ACC' \
-  -fill '#667085' -font Nunito-Sans -pointsize 25 \
+  -fill '#667085' -font DejaVu-Sans -pointsize 25 \
   -annotate +93+1680 'Representative pilot participant, Desikan-Killiany parcels' \
   "$OUT"
 
