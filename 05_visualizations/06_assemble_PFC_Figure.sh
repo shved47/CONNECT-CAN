@@ -45,8 +45,6 @@ OUT="$OUTPUT_DIR/CONNECT_CAN_PFC_ROIs_subject_${SUBJECT}_Figure1.png"
 "${IM[@]}" -size 2520x1790 xc:white \
   -font DejaVu-Sans-Bold -fill '#1D2939' -pointsize 58 \
   -gravity northwest -annotate +90+49 'CONNECT-CAN aggregated PFC ROI' \
-  -font DejaVu-Sans -fill '#475467' -pointsize 28 \
-  -annotate +90+123 'FreeSurfer Desikan-Killiany atlas | Subject 111716 | Inflated surface' \
   "$TMP/lh_lateral.png" -geometry +90+200 -composite \
   "$TMP/lh_medial.png"  -geometry +1290+200 -composite \
   "$TMP/rh_lateral.png" -geometry +90+875 -composite \
