@@ -1,4 +1,3 @@
-
 ###########################################################
 # Inputs:
 # -  pilot metadata (Step 01)
@@ -110,9 +109,9 @@ for (variable in mri_outcomes) {
   x <- brain[[variable]]
 
   if (!is.numeric(x) ||
-      anyNA(x) ||
-      any(!is.finite(x)) ||
-      any(x <= 0)) {
+        anyNA(x) ||
+        any(!is.finite(x)) ||
+        any(x <= 0)) {
     stop("Invalid MRI outcome: ", variable)
   }
 }
