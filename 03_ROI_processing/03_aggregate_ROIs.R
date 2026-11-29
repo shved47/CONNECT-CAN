@@ -1,4 +1,4 @@
-
+#########################
 # FREESURFER ROI AGGREGATION
 # Pilot participants 20 low / 20 regular alcohol)
 # Desikan-Killiany atlas, preprocessed parcellations .stats (aparc)
@@ -8,7 +8,7 @@
 #   - DLPFC, VLPFC, OFC, ACC: bilateral cortical thickness
 #   - Hippocampus: bilateral volume
 #
-# LH+RH thickness and hippocampal volumes are saved for additional quality check 
+# LH+RH thickness and hipp volumes are saved for additional QC
 # PFC volume is NOT included in the analysis output -> we didnt want to use them
 # NumVert- and SurfArea-weighted thickness are computed separately
 #
@@ -24,7 +24,7 @@
 #   pilot_ROI_weighting_QC.csv -> NumVert vs SurfArea differences
 #
 # used only RStudio
-
+##########################
 
 # 1. Paths and IDs ------------------------------------------
 work_dir <- Sys.getenv("WORK", unset = "")
