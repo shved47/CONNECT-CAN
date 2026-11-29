@@ -1,0 +1,130 @@
+---
+title: "CONNECT-CAN | Step 05: Statistical pilot smoke tests (RQ1-RQ3)"
+author: "CONNECT-CAN research pipeline"
+date: "2026-11-29"
+output: html_document
+---
+
+## Objective
+
+Verify that descriptive summaries, group comparisons, regressions, missingness handling, multiple-testing corrections, and exploratory three-component models **execute correctly** on an independent 40-person alcohol pilot. These are **software/feasibility checks only**, not estimates of cannabis effects or findings concerning alcohol exposure.
+
+```{r setup}
+work_root <- Sys.getenv("WORK", unset = "/dss/work/jaza6763")
+input <- file.path(work_root, "CONNECT_CAN_pilot", "results", "merged_data", "pilot_analysis_ready.csv")
+output_dir <- file.path(work_root, "CONNECT_CAN_pilot", "results", "stat_results")
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+if (!file.exists(input)) stop("Run Step 04 first: ", input)
+d <- read.csv(input, check.names = FALSE, colClasses = "character")
+if (nrow(d) != 40L || anyDuplicated(d$Subject)) stop("Unexpected pilot Subject registry")
+
+primary_brain <- c("DLPFC_Bilateral_Thickness", "VLPFC_Bilateral_Thickness",
+                   "OFC_Bilateral_Thickness", "ACC_Bilateral_Thickness",
+                   "Hippocampus_Bilateral_Vol")
+cognitive <- c("PicSeq_AgeAdj", "Flanker_AgeAdj", "CardSort_AgeAdj",
+               "ListSort_AgeAdj", "ProcSpeed_AgeAdj")
+numcols <- c(primary_brain, cognitive, "Age_mid", "FS_IntraCranial_Vol")
+required <- c("Pilot_Group", "Gender", "AL4e3", numcols)
+if (length(setdiff(required, names(d)))) stop("Missing fields: ", paste(setdiff(required, names(d)), collapse = ", "))
+for (v in numcols) d[[v]] <- suppressWarnings(as.numeric(d[[v]]))
+d$Pilot_Group <- factor(d$Pilot_Group, levels = c("Low_alcohol_0_to_2_days_year", "Regular_alcohol_weekly_or_more"))
+d$Gender <- factor(d$Gender)
+if (anyNA(d$Pilot_Group) || any(table(d$Pilot_Group) != 20)) stop("Pilot group check failed")
+write_output <- function(x, filename) write.csv(x, file.path(output_dir, filename), row.names = FALSE)
+```
+
+## RQ1: Group comparison workflow
+
+This two-group pilot exercises tests for cognition and cortical structure; it does **not** validate the main study's four-group cannabis contrasts. No p-values are interpreted.
+
+```{r group-comparisons}
+compare_groups <- function(outcome, adjust = FALSE) {
+  predictors <- c("Pilot_Group", if (adjust) c("Age_mid", "Gender") else character(),
+                  if (outcome == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol" else character())
+  dat <- d[complete.cases(d[c(outcome, predictors)]), c(outcome, predictors), drop = FALSE]
+  if (nrow(dat) < 10L || length(unique(dat$Pilot_Group)) != 2L) {
+    return(data.frame(Outcome = outcome, N = nrow(dat), Status = "INSUFFICIENT_DATA",
+                      P_value = NA_real_))
+  }
+  form <- reformulate(predictors, response = outcome)
+  fit <- tryCatch(lm(form, data = dat), error = function(e) e)
+  if (inherits(fit, "error")) return(data.frame(Outcome = outcome, N = nrow(dat), Status = conditionMessage(fit), P_value = NA_real_))
+  ctab <- coef(summary(fit))
+  term <- grep("^Pilot_Group", rownames(ctab), value = TRUE)
+  if (length(term) != 1) return(data.frame(Outcome = outcome, N = nrow(dat), Status = "MISSING_GROUP_COEF", P_value = NA_real_))
+  data.frame(Outcome = outcome, N = nrow(dat), Status = "OK",
+             P_value = unname(ctab[term, "Pr(>|t|)"]))
+}
+
+rq1_cognition <- do.call(rbind, lapply(cognitive, compare_groups, adjust = FALSE))
+rq1_brain <- do.call(rbind, lapply(primary_brain, compare_groups, adjust = TRUE))
+rq1_cognition$FDR_BH <- p.adjust(rq1_cognition$P_value, method = "BH")
+# Four cortical thickness ROIs constitute a prespecified multiplicity family.
+ix <- rq1_brain$Outcome != "Hippocampus_Bilateral_Vol"
+rq1_brain$FDR_BH_cortical <- NA_real_
+rq1_brain$FDR_BH_cortical[ix] <- p.adjust(rq1_brain$P_value[ix], method = "BH")
+print(rq1_cognition)
+print(rq1_brain)
+write_output(rq1_cognition, "RQ1_pilot_cognitive_models.csv")
+write_output(rq1_brain, "RQ1_pilot_brain_models.csv")
+```
+
+## RQ2: Alcohol frequency as a technical exposure proxy
+
+The pilot SSAGA `AL4e3` contains **ordered frequency categories**, not exact drinking frequency in days/year. Do not treat the category labels as equal-interval numeric measurements. A two-group exposure predictor is tested first; a later pilot may test a more granular coding only after verifying category definitions.
+
+```{r regressions}
+fit_model <- function(outcome, predictor, covariates = c("Age_mid", "Gender")) {
+  vars <- c(outcome, predictor, covariates)
+  dat <- d[complete.cases(d[vars]), vars, drop = FALSE]
+  if (nrow(dat) < 10L || length(unique(dat[[predictor]])) < 2L) {
+    return(data.frame(Outcome = outcome, Predictor = predictor, N = nrow(dat), Status = "INSUFFICIENT_DATA"))
+  }
+  fit <- tryCatch(lm(reformulate(c(predictor, covariates), outcome), dat), error = function(e) e)
+  if (inherits(fit, "error")) {
+    return(data.frame(Outcome = outcome, Predictor = predictor, N = nrow(dat), Status = conditionMessage(fit)))
+  }
+  data.frame(Outcome = outcome, Predictor = predictor, N = nobs(fit),
+             Status = if (anyNA(coef(fit))) "SINGULAR" else "OK")
+}
+rq2 <- do.call(rbind, lapply(c("PicSeq_AgeAdj", "Flanker_AgeAdj"),
+                              function(outcome) fit_model(outcome, "Pilot_Group")))
+print(rq2)
+write_output(rq2, "RQ2_pilot_regression_QC.csv")
+```
+
+## RQ3: MRI and cognition modeling workflow
+
+For hippocampal volume as the outcome, add ICV as a covariate. Combined models are only a *technical approximation* to exploratory cross-sectional statistical mediation; they do not establish causal mechanisms.
+
+```{r brain-cognition}
+model_specs <- list()
+for (brain in primary_brain) {
+  cov <- c("Age_mid", "Gender", if (brain == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol")
+  model_specs[[paste0("Exposure_to_", brain)]] <- fit_model(brain, "Pilot_Group", cov)
+  for (cog in c("PicSeq_AgeAdj", "Flanker_AgeAdj")) {
+    model_specs[[paste0(brain, "_to_", cog)]] <- fit_model(cog, brain,
+                                                          c("Pilot_Group", "Age_mid", "Gender",
+                                                            if (brain == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol"))
+  }
+}
+rq3 <- do.call(rbind, model_specs)
+print(rq3)
+write_output(rq3, "RQ3_pilot_models_QC.csv")
+```
+
+## QC report and limitations
+
+```{r report}
+results <- data.frame(
+  Component = c("RQ1_cognitive", "RQ1_brain", "RQ2_regression", "RQ3_models"),
+  Executed = c(sum(rq1_cognition$Status == "OK"), sum(rq1_brain$Status == "OK"),
+               sum(rq2$Status == "OK"), sum(rq3$Status == "OK")),
+  Total = c(nrow(rq1_cognition), nrow(rq1_brain), nrow(rq2), nrow(rq3))
+)
+print(results)
+write_output(results, "statistical_pipeline_summary.csv")
+writeLines(capture.output(sessionInfo()), file.path(output_dir, "R_sessionInfo.txt"))
+```
+
+**Pending for main cannabis analysis:** four-group model and contrasts; individual cannabis lifetime/recent exposures (`MJ2AgeOn`, `MJ3AgeOn`, `MJ3D`, `MJ2C`); explicit handling of HCP family clustering where allowed; verified SSAGA demographic coding; exposure distributions, missingness and nonlinear models; adequately specified exploratory mediation; and any preregistered multiple-comparison framework. The pilot does not answer any of the three substantive research questions.

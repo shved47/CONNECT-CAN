@@ -1,0 +1,225 @@
+---
+title: "CONNECT-CAN | Step 04: Pilot data merge and QC"
+author: "CONNECT-CAN research pipeline"
+date: "2026-11-29"
+output: html_document
+---
+
+## Purpose
+
+Create a one-row-per-subject, analysis-ready pilot dataset from **frozen** pilot metadata, FreeSurfer ROI summaries, HCP-YA 2025 phenotypes, and selected SSAGA demographics. The 40 pilot Subject IDs and their alcohol-group assignments must not be modified. This step performs **no statistical inference**.
+
+## 1. Paths and setup
+
+Run in RStudio on HPC. Change `data_root` only if `$DATA` points somewhere else. This notebook reads authoritative pilot outputs from backed-up `$DATA` and writes new files to `$WORK` (then they can be copied to `$DATA` on a login node).
+
+```{r setup}
+options(stringsAsFactors = FALSE)
+stopifnot(requireNamespace("readxl", quietly = TRUE))
+
+work_root <- Sys.getenv("WORK", unset = "/dss/work/jaza6763")
+data_root <- Sys.getenv("DATA", unset = "/nfs/data/jaza6763")
+if (!nzchar(data_root)) data_root <- "/nfs/data/jaza6763"
+
+pilot_root <- file.path(data_root, "CONNECT_CAN", "pilots")
+work_pilot <- file.path(work_root, "CONNECT_CAN_pilot")
+output_dir <- file.path(work_pilot, "results", "merged_data")
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+
+metadata_path <- file.path(pilot_root, "subj_select", "pilot_subjects_metadata.csv")
+roi_path <- file.path(pilot_root, "roi_results", "pilot_brain_ROIs.csv")
+
+locate_one <- function(folder, pattern) {
+  files <- list.files(folder, pattern = pattern, full.names = TRUE)
+  if (length(files) != 1L) {
+    stop("Expected exactly one file matching '", pattern, "' in ", folder,
+         "; found: ", paste(basename(files), collapse = ", "))
+  }
+  files
+}
+
+hcp_path <- locate_one(file.path(pilot_root, "raw_data"), "^HCP_YA_subjects_.*\\.csv$")
+ssaga_path <- locate_one(file.path(pilot_root, "raw_data"), "^S1200_SSAGA_.*\\.xlsx$")
+
+for (p in c(metadata_path, roi_path, hcp_path, ssaga_path)) {
+  if (!file.exists(p)) stop("Missing required input: ", p)
+}
+cat("Metadata:", metadata_path, "\nROI:", roi_path,
+    "\nHCP:", hcp_path, "\nSSAGA:", ssaga_path, "\n")
+```
+
+## 2. Helpers and frozen participant checks
+
+```{r read-metadata}
+read_csv_ids <- function(path) {
+  x <- read.csv(path, check.names = FALSE, colClasses = "character")
+  if (!("Subject" %in% names(x))) stop("Subject column missing in ", path)
+  x$Subject <- trimws(x$Subject)
+  if (anyNA(x$Subject) || any(!nzchar(x$Subject)) || anyDuplicated(x$Subject)) {
+    stop("Missing, blank, or duplicate Subject IDs in ", path)
+  }
+  x
+}
+
+metadata <- read_csv_ids(metadata_path)
+roi <- read_csv_ids(roi_path)
+if (nrow(metadata) != 40L) stop("Expected 40 pilot participants; found ", nrow(metadata))
+if (!setequal(metadata$Subject, roi$Subject) || nrow(roi) != 40L) {
+  stop("ROI IDs do not exactly match frozen pilot metadata IDs")
+}
+if (!("Pilot_Group" %in% names(metadata))) stop("Pilot_Group missing")
+expected_groups <- c("Low_alcohol_0_to_2_days_year", "Regular_alcohol_weekly_or_more")
+if (!setequal(unique(metadata$Pilot_Group), expected_groups) ||
+    any(table(metadata$Pilot_Group) != 20L)) {
+  stop("Expected frozen pilot group labels with 20 subjects each")
+}
+
+# If an ID registry exists, check consistency; never create/overwrite it here.
+registry_candidates <- c(
+  file.path(pilot_root, "subj_select", "pilot_subjects.txt"),
+  file.path(work_pilot, "subject_ids", "pilot_subjects.txt")
+)
+registry_available <- registry_candidates[file.exists(registry_candidates)]
+if (length(registry_available)) {
+  ids <- trimws(readLines(registry_available[1], warn = FALSE))
+  ids <- ids[nzchar(ids)]
+  if (length(ids) != 40L || !setequal(ids, metadata$Subject)) {
+    stop("Frozen ID registry differs from the metadata")
+  }
+  cat("Frozen ID registry verified:", registry_available[1], "\n")
+} else {
+  warning("No independent frozen pilot_subjects.txt found; verifying metadata vs ROI only")
+}
+print(table(metadata$Pilot_Group))
+```
+
+## 3. Add processing speed and optional family identifier from HCP phenotypes
+
+The selection script already placed `Age`, `Gender`, `Flanker_AgeAdj`, `PicSeq_AgeAdj`, `CardSort_AgeAdj`, `ListSort_AgeAdj` and `FS_IntraCranial_Vol` in pilot metadata. Here, `ProcSpeed_AgeAdj` is added from the full phenotype CSV. If an authorized family identifier is present, preserve it for subsequent cluster-aware analyses.
+
+```{r hcp-enrichment}
+hcp <- read_csv_ids(hcp_path)
+required_hcp_extra <- "ProcSpeed_AgeAdj"
+if (!required_hcp_extra %in% names(hcp)) stop("ProcSpeed_AgeAdj missing in HCP data")
+extra_hcp <- c("ProcSpeed_AgeAdj", intersect("Family_ID", names(hcp)))
+hcp_extra <- hcp[match(metadata$Subject, hcp$Subject), c("Subject", extra_hcp), drop = FALSE]
+if (anyNA(hcp_extra$Subject)) stop("HCP phenotype merge has unmatched participants")
+for (v in extra_hcp) {
+  if (v %in% names(metadata)) {
+    # Avoid silent collisions; metadata already carries authoritative HCP values.
+    if (!identical(as.character(metadata[[v]]), as.character(hcp_extra[[v]]))) {
+      stop("Conflicting existing metadata vs HCP column: ", v)
+    }
+  } else {
+    metadata[[v]] <- hcp_extra[[v]]
+  }
+}
+cat("HCP enrichment:", paste(extra_hcp, collapse = ", "), "\n")
+```
+
+## 4. Add selected SSAGA demographics
+
+SSAGA spreadsheet `fullssaga.csv` uses `PUBLIC_ID` as its participant key. The earlier selection script worked with `Subject`, so both key forms are handled explicitly. Demographic values are initially retained in their original categorical form; numerical/categorical recoding must be documented separately.
+
+```{r ssaga-demographics}
+ssaga <- as.data.frame(readxl::read_excel(ssaga_path, sheet = "fullssaga.csv", col_types = "text"),
+                       check.names = FALSE)
+ssaga_key <- if ("Subject" %in% names(ssaga)) "Subject" else
+  if ("PUBLIC_ID" %in% names(ssaga)) "PUBLIC_ID" else stop("No valid SSAGA subject ID")
+ssaga$Subject <- trimws(ssaga[[ssaga_key]])
+if (anyNA(ssaga$Subject) || anyDuplicated(ssaga$Subject)) stop("SSAGA IDs missing/duplicated")
+
+demographics <- c("DM9", "DM15", "DM15e", "DM16", "DM17", "DM17b")
+missing_demographics <- setdiff(demographics, names(ssaga))
+if (length(missing_demographics)) stop("SSAGA variables missing: ", paste(missing_demographics, collapse = ", "))
+ssaga_sel <- ssaga[match(metadata$Subject, ssaga$Subject), c("Subject", demographics), drop = FALSE]
+if (anyNA(ssaga_sel$Subject)) stop("SSAGA join lost pilot participants")
+if (any(demographics %in% names(metadata))) stop("Demographic column collision: inspect before merging")
+for (v in demographics) metadata[[v]] <- ssaga_sel[[v]]
+cat("SSAGA demographic fields:", paste(demographics, collapse = ", "), "\n")
+```
+
+## 5. Merge MRI and check analysis outcomes
+
+```{r merge}
+brain_names <- setdiff(names(roi), "Subject")
+if (length(intersect(brain_names, names(metadata)))) {
+  stop("Conflicting metadata/ROI columns: ", paste(intersect(brain_names, names(metadata)), collapse = ", "))
+}
+combined <- cbind(metadata, roi[match(metadata$Subject, roi$Subject), brain_names, drop = FALSE])
+
+primary_mri <- c(paste0(c("DLPFC", "VLPFC", "OFC", "ACC"), "_Bilateral_Thickness"),
+                 "Hippocampus_Bilateral_Vol")
+primary_cognition <- c("Flanker_AgeAdj", "PicSeq_AgeAdj")
+secondary_cognition <- c("CardSort_AgeAdj", "ListSort_AgeAdj", "ProcSpeed_AgeAdj")
+covariate_names <- c("Age_mid", "Gender", "FS_IntraCranial_Vol")
+required <- c("Subject", "Pilot_Group", "AL4e3", primary_mri, primary_cognition,
+              secondary_cognition, covariate_names)
+missing_required <- setdiff(required, names(combined))
+if (length(missing_required)) stop("Missing analysis columns: ", paste(missing_required, collapse = ", "))
+
+# Numeric coercion is strict: invalid strings are not silently converted to NA.
+numeric_vars <- c(primary_mri, primary_cognition, secondary_cognition,
+                  "Age_mid", "FS_IntraCranial_Vol")
+for (v in numeric_vars) {
+  original <- trimws(as.character(combined[[v]]))
+  missing_original <- is.na(original) | original %in% c("", "NA", "N/A")
+  converted <- suppressWarnings(as.numeric(original))
+  if (any(!missing_original & is.na(converted))) {
+    stop("Non-numeric input in ", v, ": ",
+         paste(unique(original[!missing_original & is.na(converted)]), collapse = ", "))
+  }
+  combined[[v]] <- converted
+}
+if (nrow(combined) != 40L || anyDuplicated(combined$Subject) ||
+    !identical(combined$Subject, metadata$Subject)) {
+  stop("One-row-per-subject invariant failed")
+}
+if (any(!is.finite(as.matrix(combined[primary_mri])))) stop("Invalid primary MRI measures")
+if (any(combined$FS_IntraCranial_Vol <= 0, na.rm = TRUE)) stop("Invalid ICV")
+
+# Do not convert Age group categories to individual-level exact ages.
+combined$Pilot_Group <- factor(combined$Pilot_Group, levels = expected_groups)
+cat("Merged rows:", nrow(combined), " columns:", ncol(combined), "\n")
+print(summary(combined[c(primary_mri, primary_cognition, secondary_cognition)]))
+```
+
+## 6. Missingness and audit outputs
+
+```{r audits}
+missingness <- data.frame(
+  Variable = names(combined),
+  Missing_N = vapply(combined, function(x) sum(is.na(x) | (is.character(x) & trimws(x) == "")), integer(1)),
+  Non_missing_N = vapply(combined, function(x) sum(!is.na(x) & !(is.character(x) & trimws(x) == "")), integer(1)),
+  stringsAsFactors = FALSE
+)
+missingness <- missingness[order(-missingness$Missing_N, missingness$Variable), ]
+print(missingness, row.names = FALSE)
+
+pilot_qc <- data.frame(
+  Check = c("N_pilot", "N_unique_ID", "N_low_alcohol", "N_regular_alcohol",
+            "N_complete_primary_cognition_MRI_ICV", "N_complete_secondary_cognition"),
+  Value = c(nrow(combined), length(unique(combined$Subject)),
+            sum(combined$Pilot_Group == expected_groups[1]),
+            sum(combined$Pilot_Group == expected_groups[2]),
+            sum(complete.cases(combined[c(primary_mri, primary_cognition, covariate_names)])),
+            sum(complete.cases(combined[secondary_cognition])))
+)
+print(pilot_qc, row.names = FALSE)
+
+output_file <- file.path(output_dir, "pilot_analysis_ready.csv")
+write.csv(combined, output_file, row.names = FALSE, na = "")
+write.csv(missingness, file.path(output_dir, "pilot_missingness.csv"), row.names = FALSE)
+write.csv(pilot_qc, file.path(output_dir, "pilot_merge_QC_summary.csv"), row.names = FALSE)
+writeLines(capture.output(sessionInfo()), file.path(output_dir, "R_sessionInfo.txt"))
+cat("SAVED: ", output_file, "\n")
+```
+
+## 7. Data handling and next step
+
+- Keep `pilot_subjects.txt` and the main-study exclusion registry unchanged.
+- The analysis dataset contains participant-level HCP data; keep it on approved university storage, not in GitHub.
+- `Age_mid` is a representative midpoint for HCP age categories, **not an exact participant age**.
+- `DM9`, `DM15`, `DM15e`, `DM16`, `DM17` and `DM17b` are imported as raw SSAGA values; coding must be verified before modeling or Table 1.
+- If `Family_ID` is absent, clustered standard errors or family-based models cannot be validated from this dataset; use a synthetic test later, and obtain an authorized family identifier for the main study if required.
+- The analysis of RQ1–RQ3 begins in `05_statistical_pilot.Rmd`.
