@@ -1,0 +1,220 @@
+---
+title: "CONNECT-CAN | Pilot Tables: Sample, RQ1, RQ2, RQ3"
+author: "CONNECT-CAN analysis pipeline"
+output:
+  html_document:
+    toc: true
+    number_sections: true
+---
+
+## Purpose
+
+Generate separate descriptive and statistical tables from the **frozen, independent alcohol pilot (N = 40)**. These are software-validation outputs, **not cannabis results or inferential findings about alcohol**. This report refits the same model specifications used in `05_statistical_pilot_WORK.Rmd` to export coefficient-level results; it does not rely on extracting statistical values from the previous HTML report.
+
+```{r setup, message=FALSE, warning=FALSE}
+options(stringsAsFactors = FALSE, scipen = 5)
+work_root <- Sys.getenv("WORK", unset = "/dss/work/jaza6763")
+project <- file.path(work_root, "CONNECT_CAN_pilot")
+input <- file.path(project, "results", "merged_data", "pilot_analysis_ready.csv")
+outdir <- file.path(project, "results", "stat_results", "tables")
+dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+stopifnot(file.exists(input))
+d <- read.csv(input, colClasses = "character", check.names = FALSE, na.strings = c("", "NA"))
+stopifnot(nrow(d) == 40L, "Subject" %in% names(d), !anyNA(d$Subject), !anyDuplicated(d$Subject))
+group_labels <- c("Low_alcohol_0_to_2_days_year", "Regular_alcohol_weekly_or_more")
+stopifnot(setequal(unique(d$Pilot_Group), group_labels))
+d$Pilot_Group <- factor(d$Pilot_Group, levels = group_labels)
+stopifnot(identical(as.integer(table(d$Pilot_Group)), c(20L, 20L)))
+d$Gender <- factor(d$Gender)
+
+cognition <- c("PicSeq_AgeAdj", "Flanker_AgeAdj", "CardSort_AgeAdj", "ListSort_AgeAdj", "ProcSpeed_AgeAdj")
+brain <- c("DLPFC_Bilateral_Thickness", "VLPFC_Bilateral_Thickness", "OFC_Bilateral_Thickness", "ACC_Bilateral_Thickness", "Hippocampus_Bilateral_Vol")
+continuous <- c("Age_mid", "DM16", "FS_IntraCranial_Vol", cognition, brain)
+needed <- c("Pilot_Group", "Age", "Gender", "AL4e3", "DM9", "DM15", "DM15e", "DM16", "DM17", "DM17b", continuous)
+missing_fields <- setdiff(needed, names(d))
+if (length(missing_fields)) stop("Missing required columns: ", paste(missing_fields, collapse = ", "))
+for (nm in continuous) d[[nm]] <- suppressWarnings(as.numeric(d[[nm]]))
+
+save_table <- function(x, file) {
+  write.csv(x, file.path(outdir, file), row.names = FALSE, na = "")
+  cat("Wrote:", file.path(outdir, file), "\n")
+}
+fmt_mean <- function(x) {
+  x <- x[is.finite(x)]
+  if (!length(x)) return("NA")
+  sprintf("%.2f (%.2f)", mean(x), if (length(x) > 1L) sd(x) else NA_real_)
+}
+fmt_cat <- function(x, level) {
+  good <- !is.na(x) & nzchar(trimws(as.character(x)))
+  n <- sum(as.character(x[good]) == level)
+  if (!sum(good)) return("NA")
+  sprintf("%d (%.1f%%)", n, 100 * n / sum(good))
+}
+print_table <- function(x) {
+  if (requireNamespace("knitr", quietly = TRUE)) print(knitr::kable(x)) else print(x)
+}
+```
+
+## Table 1 — Demographic and socioeconomic characteristics
+
+Age and SSAGA categorical values are shown **as recorded**. `DM15` is deliberately presented as a raw category rather than being assumed to represent years of schooling: one subject has `DM15 = 3`, which requires verification against the SSAGA codebook. Percentages use the number of observed (non-missing) values in each group as denominator; missing counts are reported separately.
+
+```{r table1}
+catvars <- c("Age", "Gender", "DM9", "DM15", "DM15e", "DM17", "DM17b")
+numvars <- c("DM16")
+
+sample_rows <- list()
+add_row <- function(variable, level, values, nmissing, pval = NA_real_) {
+  sample_rows[[length(sample_rows) + 1L]] <<- data.frame(
+    Variable = variable, Category = level,
+    Total_N40 = values[1], Low_alcohol_N20 = values[2], Regular_alcohol_N20 = values[3],
+    Missing_total = nmissing, P_value_variable = pval,
+    stringsAsFactors = FALSE
+  )
+}
+
+for (v in catvars) {
+  x <- as.character(d[[v]])
+  lv <- sort(unique(x[!is.na(x) & nzchar(trimws(x))]))
+  t <- table(d$Pilot_Group, x, useNA = "no")
+  p <- if (length(lv) > 1 && ncol(t) > 1) {
+    tryCatch(fisher.test(t, simulate.p.value = TRUE, B = 10000)$p.value,
+             error = function(e) NA_real_)
+  } else NA_real_
+  for (j in seq_along(lv)) {
+    vals <- c(fmt_cat(x, lv[j]),
+              fmt_cat(x[d$Pilot_Group == group_labels[1]], lv[j]),
+              fmt_cat(x[d$Pilot_Group == group_labels[2]], lv[j]))
+    add_row(v, lv[j], vals, sum(is.na(x) | !nzchar(trimws(x))), if (j == 1) p else NA_real_)
+  }
+  miss <- function(z) sum(is.na(z) | !nzchar(trimws(ifelse(is.na(z), "", z))))
+  if (miss(x) > 0) {
+    add_row(v, "Missing", as.character(c(miss(x),
+      miss(x[d$Pilot_Group == group_labels[1]]),
+      miss(x[d$Pilot_Group == group_labels[2]]))), miss(x))
+  }
+}
+for (v in numvars) {
+  x <- d[[v]]
+  g1 <- x[d$Pilot_Group == group_labels[1]]
+  g2 <- x[d$Pilot_Group == group_labels[2]]
+  p <- tryCatch(t.test(g1, g2)$p.value, error = function(e) NA_real_)
+  add_row(v, "Mean (SD)", c(fmt_mean(x), fmt_mean(g1), fmt_mean(g2)), sum(is.na(x)), p)
+}
+table1 <- do.call(rbind, sample_rows)
+save_table(table1, "Table1_sample_characteristics.csv")
+print_table(table1)
+```
+
+## Table 2 — RQ1: Group comparisons (cognition)
+
+Cognitive comparisons match the previously tested *unadjusted* `outcome ~ Pilot_Group` models. The group coefficient compares **Regular minus Low**. BH-FDR is applied over all five cognitive outcomes for display only.
+
+```{r rq1-cognition}
+extract_fit <- function(outcome, predictors, key, model_name) {
+  vars <- unique(c(outcome, predictors))
+  dat <- d[complete.cases(d[vars]), vars, drop = FALSE]
+  if (nrow(dat) < 10 || any(vapply(dat[predictors], function(x) is.factor(x) && nlevels(droplevels(x)) < 2, logical(1)))) {
+    return(data.frame(Model = model_name, Outcome = outcome, Predictor = key,
+                      N = nrow(dat), Estimate = NA_real_, SE = NA_real_,
+                      CI_low = NA_real_, CI_high = NA_real_, P_value = NA_real_,
+                      R_squared = NA_real_, Status = "INSUFFICIENT_DATA"))
+  }
+  fit <- tryCatch(lm(reformulate(predictors, response = outcome), data = dat), error = function(e) e)
+  if (inherits(fit, "error")) return(data.frame(Model = model_name, Outcome = outcome,
+    Predictor = key, N = nrow(dat), Estimate = NA_real_, SE = NA_real_,
+    CI_low = NA_real_, CI_high = NA_real_, P_value = NA_real_,
+    R_squared = NA_real_, Status = conditionMessage(fit)))
+  co <- summary(fit)$coefficients
+  terms <- if (key == "Pilot_Group") grep("^Pilot_Group", rownames(co), value = TRUE) else key
+  status <- if (anyNA(coef(fit))) "SINGULAR" else if (length(terms) != 1L || !terms %in% rownames(co)) "NO_TERM" else "OK"
+  if (status != "OK") return(data.frame(Model = model_name, Outcome = outcome, Predictor = key,
+    N = nobs(fit), Estimate = NA_real_, SE = NA_real_, CI_low = NA_real_, CI_high = NA_real_,
+    P_value = NA_real_, R_squared = summary(fit)$r.squared, Status = status))
+  ci <- confint(fit, parm = terms, level = 0.95)
+  data.frame(Model = model_name, Outcome = outcome, Predictor = terms, N = nobs(fit),
+    Estimate = unname(co[terms, "Estimate"]), SE = unname(co[terms, "Std. Error"]),
+    CI_low = unname(ci[1]), CI_high = unname(ci[2]),
+    P_value = unname(co[terms, "Pr(>|t|)"]), R_squared = summary(fit)$r.squared, Status = status)
+}
+
+add_descriptives <- function(x) {
+  vals <- d[[x]]
+  c(Total_M_SD = fmt_mean(vals),
+    Low_M_SD = fmt_mean(vals[d$Pilot_Group == group_labels[1]]),
+    Regular_M_SD = fmt_mean(vals[d$Pilot_Group == group_labels[2]]))
+}
+
+rq1_cog <- do.call(rbind, lapply(cognition, function(v) {
+  cbind(data.frame(Outcome = v, t(add_descriptives(v)), check.names = FALSE),
+        extract_fit(v, "Pilot_Group", "Pilot_Group", "RQ1_cognitive")[, c("N", "Estimate", "SE", "CI_low", "CI_high", "P_value", "R_squared", "Status")])
+}))
+rq1_cog$FDR_BH_five_cognitive <- p.adjust(rq1_cog$P_value, method = "BH")
+save_table(rq1_cog, "Table2_RQ1_cognition.csv")
+print_table(rq1_cog)
+```
+
+## Table 3 — RQ1: Group comparisons (brain structure)
+
+Brain comparisons match the previously tested models: *age midpoint + sex* for all outcomes and *ICV* additionally for hippocampal volume. Cortical BH-FDR is applied to four cortical ROIs; hippocampal p-value is shown separately.
+
+```{r rq1-brain}
+rq1_brain <- do.call(rbind, lapply(brain, function(v) {
+  pred <- c("Pilot_Group", "Age_mid", "Gender", if (v == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol")
+  cbind(data.frame(Outcome = v, t(add_descriptives(v)), check.names = FALSE),
+        extract_fit(v, pred, "Pilot_Group", "RQ1_brain")[, c("N", "Estimate", "SE", "CI_low", "CI_high", "P_value", "R_squared", "Status")])
+}))
+rq1_brain$FDR_BH_four_cortical <- NA_real_
+ix <- rq1_brain$Outcome != "Hippocampus_Bilateral_Vol"
+rq1_brain$FDR_BH_four_cortical[ix] <- p.adjust(rq1_brain$P_value[ix], "BH")
+save_table(rq1_brain, "Table3_RQ1_brain.csv")
+print_table(rq1_brain)
+```
+
+## Table 4 — RQ2: Exposure proxy and cognition
+
+Two adjusted linear models from the smoke test: cognition ~ Pilot_Group + Age_mid + Gender. The alcohol grouping is a binary **technical proxy**, not a direct substitute for cannabis lifetime/recent exposure variables.
+
+```{r rq2}
+rq2 <- do.call(rbind, lapply(c("PicSeq_AgeAdj", "Flanker_AgeAdj"), function(v) {
+  extract_fit(v, c("Pilot_Group", "Age_mid", "Gender"), "Pilot_Group", "RQ2_exposure_to_cognition")
+}))
+save_table(rq2, "Table4_RQ2_regressions.csv")
+print_table(rq2)
+```
+
+## Table 5 — RQ3: Exposure / brain / cognition model components
+
+Five exposure-to-brain models and ten brain-to-cognition models, exactly as in the smoke-test specifications. These are not estimates of indirect effects and are **not a mediation analysis**. ICV is included for all models involving hippocampal volume.
+
+```{r rq3}
+rq3_list <- list()
+for (b in brain) {
+  cov <- c("Age_mid", "Gender", if (b == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol")
+  rq3_list[[length(rq3_list) + 1]] <- extract_fit(
+    b, c("Pilot_Group", cov), "Pilot_Group", "RQ3_exposure_to_brain")
+  for (cog in c("PicSeq_AgeAdj", "Flanker_AgeAdj")) {
+    rq3_list[[length(rq3_list) + 1]] <- extract_fit(
+      cog, c(b, "Pilot_Group", cov), b, "RQ3_brain_to_cognition")
+  }
+}
+rq3 <- do.call(rbind, rq3_list)
+save_table(rq3, "Table5_RQ3_model_components.csv")
+print_table(rq3)
+```
+
+## Quality-control summary
+
+```{r qc}
+qc <- data.frame(
+  Table = c("Table1_sample", "Table2_RQ1_cognition", "Table3_RQ1_brain", "Table4_RQ2", "Table5_RQ3"),
+  Rows = c(nrow(table1), nrow(rq1_cog), nrow(rq1_brain), nrow(rq2), nrow(rq3)),
+  Model_OK = c(NA_integer_, sum(rq1_cog$Status == "OK"),
+               sum(rq1_brain$Status == "OK"), sum(rq2$Status == "OK"), sum(rq3$Status == "OK"))
+)
+save_table(qc, "Table6_QC_summary.csv")
+writeLines(capture.output(sessionInfo()), file.path(outdir, "R_sessionInfo.txt"))
+print_table(qc)
+```
+
+**Interpretation warning:** All effect estimates, p-values, and confidence intervals above are **methodological outputs from a non-inferential alcohol pilot**. Do not copy them into the main CONNECT-CAN cannabis study results. The main four-group cannabis contrasts, family dependency, cannabis exposure coding, and formal mediation methods still require separate testing.
