@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=CC_PFC_fig
+#SBATCH --account=agbiopsych
+#SBATCH --partition=all_cpu.p
+#SBATCH --qos=normal
 #SBATCH --time=00:15:00
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=4G
