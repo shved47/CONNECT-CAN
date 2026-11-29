@@ -1,4 +1,4 @@
-############################################################
+
 # FREESURFER ROI AGGREGATION
 # Pilot participants 20 low / 20 regular alcohol)
 # Desikan-Killiany atlas, preprocessed parcellations .stats (aparc)
@@ -24,7 +24,7 @@
 #   pilot_ROI_weighting_QC.csv -> NumVert vs SurfArea differences
 #
 # used only RStudio
-############################################################
+
 
 # 1. Paths and IDs ------------------------------------------
 work_dir <- Sys.getenv("WORK", unset = "")
