@@ -14,7 +14,7 @@ work_root <- Sys.getenv("WORK", unset = "/dss/work/jaza6763")
 input <- file.path(work_root, "CONNECT_CAN_pilot", "results", "merged_data", "pilot_analysis_ready.csv")
 output_dir <- file.path(work_root, "CONNECT_CAN_pilot", "results", "stat_results")
 dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-if (!file.exists(input)) stop("Run Step 04 first: ", input)
+if (!file.exists(input)) stop("Run 04_merge_and_QC_WORK.Rmd first: ", input)
 d <- read.csv(input, check.names = FALSE, colClasses = "character")
 if (nrow(d) != 40L || anyDuplicated(d$Subject)) stop("Unexpected pilot Subject registry")
 
@@ -27,9 +27,16 @@ numcols <- c(primary_brain, cognitive, "Age_mid", "FS_IntraCranial_Vol")
 required <- c("Pilot_Group", "Gender", "AL4e3", numcols)
 if (length(setdiff(required, names(d)))) stop("Missing fields: ", paste(setdiff(required, names(d)), collapse = ", "))
 for (v in numcols) d[[v]] <- suppressWarnings(as.numeric(d[[v]]))
-d$Pilot_Group <- factor(d$Pilot_Group, levels = c("Low_alcohol_0_to_2_days_year", "Regular_alcohol_weekly_or_more"))
+# Retain the two group labels used by the frozen selection (do not recode them).
+groups <- unique(d$Pilot_Group)
+if (length(groups) != 2L || anyNA(groups) || any(!nzchar(groups))) {
+  stop("Expected exactly two non-missing pilot groups")
+}
+d$Pilot_Group <- factor(d$Pilot_Group, levels = groups)
 d$Gender <- factor(d$Gender)
 if (anyNA(d$Pilot_Group) || any(table(d$Pilot_Group) != 20)) stop("Pilot group check failed")
+cat("Pilot groups (original labels):\n")
+print(table(d$Pilot_Group))
 write_output <- function(x, filename) write.csv(x, file.path(output_dir, filename), row.names = FALSE)
 ```
 
