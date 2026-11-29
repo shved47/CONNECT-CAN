@@ -1,15 +1,28 @@
 # CONNECT-CAN
 Reproducible analysis pipeline for cannabis exposure, brain morphometry and cognition in HCP Young Adults dataset
 
-All processess will be performed in HPC cluster.
-We will use several environments:
+Repository uses GitVersion control and posted in https://github.com/shved47/CONNECT-CAN 
 
-1. bash - for working with the HPC filesystem, searching for the correct .stat files in the datasets;
-2. R and RStudio - for the participant selection (in SSAGA questionnaire); reading .stats files; final ROI aggregation and statistical tests running
+All processes will be performed in HPC cluster. All working scripts described below are laying in the $WORK directory of the user and executed from there
 
-The whole general pipeline looks like this:
-1) select the targeted participants using agreed criterias in the restricted HCP-YA SSAGA questionnaire variables and generate the selected participants textfile with IDs. For this use script 01_select_alcohol_pilots.
-2) find in the unrestricted structural_extended MRI selected participants preprocessed .stats files of prefrontal variables and subcortical variables (structural_extended/participatID/T1w/participantID/stats/). aseg.stats - for the subcortical values; lh/rh.aparc.stats for the prefrontal
+We will use several environments and software:
+
+Environments:
+- bash - for working with the HPC filesystem, searching for the correct .stat files in the datasets;
+- R and RStudio - for the participant selection (in SSAGA questionnaire); reading .stats files; final ROI aggregation and statistical tests running
+
+Software:
+- RStudio
+- VSCode
+- MobaXterm
+- Git+GitHub
+
+*The whole general pipeline looks like this*
+1) select the targeted participants using agreed criterias in the restricted HCP-YA SSAGA questionnaire variables and generate the selected participants textfile with IDs. We used RStudio and this script https://github.com/shved47/CONNECT-CAN/blob/main/01_Sample_selection/01_select_alcohol_pilots.rmd 
+2) find target preprocessed MRI values using the following path in the HCP dataset structural_extended/participatID/T1w/participantID/stats/. We need these files: aseg.stats (subcortical values); ; lh.aparc.stats and rh.aparc.stats (cortical values).
+Use these scripts with bash commands:
+https://github.com/shved47/CONNECT-CAN/blob/main/02_MRI_extraction/02_locate_freesurfer_files.sh 
+https://github.com/shved47/CONNECT-CAN/blob/main/02_MRI_extraction/03_collect_freesurfer_stats.sh 
 3) transfer the selected .stats files to $WORK directory on HPC
 4) 
 
