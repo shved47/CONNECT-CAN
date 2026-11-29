@@ -2,8 +2,73 @@
 Reproducible analysis pipeline for cannabis exposure, brain morphometry and cognition in HCP Young Adults dataset.
 
 Following research questions were put on a plate:
-* RQ1: Does young adults differ in executive function and episodic memory depending on their cannabis-use status (past-month use vs. non-use) and use intensity?
-* RQ2: 
+* RQ1. Cannabis-Use Patterns and Cognitive Performance
+
+*Do young adults differ in executive functioning and episodic memory across four cannabis-use groups: heavy current users (HCU), non-heavy current users (n-HCU), last-month abstinent users (LMA), and non-users (NU)?*
+
+*Participants are classified using selected SSAGA cannabis-use indicators*
+- Heavy Current Users (HCU): Recent cannabis users with a history of almost-daily use, operationalized using MJ3Rec and related recency information.
+- Non-Heavy Current Users (n-HCU): Past-month cannabis users without qualifying recent almost-daily use.
+- Last-Month Abstinent Users (LMA): Cannabis users reporting use within the past year but not during the past 30 days.
+- Non-Users (NU): Individuals reporting no lifetime cannabis use (MJ1 = 0).
+
+*Primary cognitive outcomes*
+- Inhibitory control and attention: Flanker_AgeAdj
+- Episodic memory: PicSeq_AgeAdj
+
+*Secondary cognitive outcomes*
+- Cognitive flexibility: CardSort_AgeAdj
+- Working memory: ListSort_AgeAdj
+- Processing speed: ProcSpeed_AgeAdj
+
+* RQ2 Cannabis Exposure History and Cognitive Performance
+
+*To what extent are lifetime cannabis exposure characteristics and more recent cannabis use associated with executive functioning and episodic memory in young adults?*
+
+Two exposure dimensions are examined:
+Lifetime exposure characteristics
+- Age of first cannabis use (MJ2AgeOn)
+- Time since first cannabis use (current age minus age at first use)
+- Age of onset of almost-daily cannabis use (MJ3AgeOn)
+- Time since onset of almost-daily cannabis use (current age minus age at onset)
+- Longest period of almost-daily cannabis use (MJ3D)
+- Lifetime cannabis use (MJ1a)
+
+Recent exposure
+- Past-year cannabis consumption (MJ2C)
+
+Associations with Flanker_AgeAdj and PicSeq_AgeAdj will be examined using regression models
+
+* RQ3. Cannabis Exposure, Brain Structure, and Cognitive Performance
+
+*Are cannabis exposure characteristics associated with regional brain structure and cognitive performance, and do brain structural measures statistically account for variation in cannabis–cognition associations?*
+
+Used preprocessed tructural MRI outcome, derived from FreeSurfer segmentation and the Desikan–Killiany cortical parcellation.
+
+Final MRI variables include:
+*Cortical thickness (four bilateral composite ROIs)*
+- Dorsolateral prefrontal cortex (DLPFC)
+- Ventrolateral prefrontal cortex (VLPFC)
+- Orbitofrontal cortex (OFC)
+- Anterior cingulate cortex (ACC)
+
+*Subcortical volume*
+- Bilateral hippocampal volume
+
+Cortical thickness is calculated using vertex-weighted aggregation of the selected atlas parcels. Hippocampal volume is analyzed with intracranial volume (ICV) as a covariate.
+
+Analyses will examine associations between cannabis exposure, regional structural measures, and cognitive performance. Exploratory statistical mediation models may be considered where justified by the observed associations.
+
+*Methodological Pilot*
+
+Before applying the analysis pipeline to the primary cannabis sample, an independent methodological pilot is conducted using 40 participants selected according to alcohol exposure (to test also SSAGA questionnaire selection procedure).
+
+- Low alcohol exposure: up to 20 participants consuming alcohol no more than 1–2 days per year
+- Regular alcohol exposure: up to 20 participants consuming alcohol at least weekly
+
+The pilot tests participant selection, FreeSurfer data extraction, ROI aggregation, neurocognitive data integration, quality control, and statistical workflows.
+
+Pilot participants are registered in a frozen exclusion list and excluded from subsequent primary CONNECT-CAN analyses. Pilot analyses are methodological and are not intended to establish inferential conclusions about alcohol exposure.
 
 Repository uses GitVersion control and posted in https://github.com/shved47/CONNECT-CAN 
 
