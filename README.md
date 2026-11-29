@@ -106,10 +106,15 @@ caudalanteriorcingulate. Inhibitory control
 
 Execute this script in R https://github.com/shved47/CONNECT-CAN/blob/main/03_ROI_processing/03_aggregate_ROIs.R
 
-4)  Merging all neccesary variables in one
+4) Building the illustration of the selected ROI using FreeSurfer
+We use one random pilot subject annotations data 
 
-First try will be made with non-targeted for the main analysis population.
-After the testing the pipeline, we will register our analysis at OSF and will do the main analysis
+Execute this script with sbash https://github.com/shved47/CONNECT-CAN/blob/main/05_visualizations/05_render_PFC_standard_views.sbatch
+
+
+6) Merging all neccesary variables in one dataset
+All the next steps will be performed in RStudio also in HPC
+
 
 Step 02 — FreeSurfer file structure and ROI availability verified for test subject 126628.
 
