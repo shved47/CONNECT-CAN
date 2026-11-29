@@ -21,8 +21,8 @@ Software:
 1) select the targeted participants using agreed criterias in the restricted HCP-YA SSAGA questionnaire variables and generate the selected participants textfile with IDs. We used RStudio and this script https://github.com/shved47/CONNECT-CAN/blob/main/01_Sample_selection/01_select_alcohol_pilots.rmd 
 2) find target preprocessed MRI values using the following path in the HCP dataset structural_extended/participatID/T1w/participantID/stats/. We need these files: aseg.stats (subcortical values); ; lh.aparc.stats and rh.aparc.stats (cortical values).
 Use these scripts with bash commands:
-https://github.com/shved47/CONNECT-CAN/blob/main/02_MRI_extraction/02_locate_freesurfer_files.sh 
-https://github.com/shved47/CONNECT-CAN/blob/main/02_MRI_extraction/03_collect_freesurfer_stats.sh 
+- check the presence of the neccesary .stats files https://github.com/shved47/CONNECT-CAN/blob/main/02_MRI_extraction/02_locate_freesurfer_files.sh 
+- grab these files and copy them to $WORK directory https://github.com/shved47/CONNECT-CAN/blob/main/02_MRI_extraction/03_collect_freesurfer_stats.sh 
 3) transfer the selected .stats files to $WORK directory on HPC
 4) 
 
