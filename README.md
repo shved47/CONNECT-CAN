@@ -2,7 +2,8 @@
 Reproducible analysis pipeline for cannabis exposure, brain morphometry and cognition in HCP Young Adults dataset.
 
 Following research questions were put on a plate:
-* RQ1. Cannabis-Use Patterns and Cognitive Performance
+
+RQ1. Cannabis-Use Patterns and Cognitive Performance
 
 *Do young adults differ in executive functioning and episodic memory across four cannabis-use groups: heavy current users (HCU), non-heavy current users (n-HCU), last-month abstinent users (LMA), and non-users (NU)?*
 
@@ -21,7 +22,7 @@ Following research questions were put on a plate:
 - Working memory: ListSort_AgeAdj
 - Processing speed: ProcSpeed_AgeAdj
 
-* RQ2 Cannabis Exposure History and Cognitive Performance
+RQ2 Cannabis Exposure History and Cognitive Performance
 
 *To what extent are lifetime cannabis exposure characteristics and more recent cannabis use associated with executive functioning and episodic memory in young adults?*
 
@@ -39,7 +40,7 @@ Recent exposure
 
 Associations with Flanker_AgeAdj and PicSeq_AgeAdj will be examined using regression models
 
-* RQ3. Cannabis Exposure, Brain Structure, and Cognitive Performance
+RQ3. Cannabis Exposure, Brain Structure, and Cognitive Performance
 
 *Are cannabis exposure characteristics associated with regional brain structure and cognitive performance, and do brain structural measures statistically account for variation in cannabis–cognition associations?*
 
