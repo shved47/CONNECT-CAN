@@ -111,7 +111,6 @@ We use one random pilot subject annotations data
 
 Execute this script with sbash https://github.com/shved47/CONNECT-CAN/blob/main/05_visualizations/05_render_PFC_standard_views.sbatch
 
-
 6) Merging all neccesary variables in one dataset
 All the next steps will be performed in RStudio also in HPC
 
