@@ -154,24 +154,7 @@ save_table(rq1_cog, "Table2_RQ1_cognition.csv")
 print_table(rq1_cog)
 ```
 
-## Table 3 — RQ1: Group comparisons (brain structure)
-
-Brain comparisons match the previously tested models: *age midpoint + sex* for all outcomes and *ICV* additionally for hippocampal volume. Cortical BH-FDR is applied to four cortical ROIs; hippocampal p-value is shown separately.
-
-```{r rq1-brain}
-rq1_brain <- do.call(rbind, lapply(brain, function(v) {
-  pred <- c("Pilot_Group", "Age_mid", "Gender", if (v == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol")
-  cbind(data.frame(Outcome = v, t(add_descriptives(v)), check.names = FALSE),
-        extract_fit(v, pred, "Pilot_Group", "RQ1_brain")[, c("N", "Estimate", "SE", "CI_low", "CI_high", "P_value", "R_squared", "Status")])
-}))
-rq1_brain$FDR_BH_four_cortical <- NA_real_
-ix <- rq1_brain$Outcome != "Hippocampus_Bilateral_Vol"
-rq1_brain$FDR_BH_four_cortical[ix] <- p.adjust(rq1_brain$P_value[ix], "BH")
-save_table(rq1_brain, "Table3_RQ1_brain.csv")
-print_table(rq1_brain)
-```
-
-## Table 4 — RQ2: Exposure proxy and cognition
+## Table 4 — RQ2: Exposure history and cognition
 
 Two adjusted linear models from the smoke test: cognition ~ Pilot_Group + Age_mid + Gender. The alcohol grouping is a binary **technical proxy**, not a direct substitute for cannabis lifetime/recent exposure variables.
 
@@ -179,42 +162,113 @@ Two adjusted linear models from the smoke test: cognition ~ Pilot_Group + Age_mi
 rq2 <- do.call(rbind, lapply(c("PicSeq_AgeAdj", "Flanker_AgeAdj"), function(v) {
   extract_fit(v, c("Pilot_Group", "Age_mid", "Gender"), "Pilot_Group", "RQ2_exposure_to_cognition")
 }))
-save_table(rq2, "Table4_RQ2_regressions.csv")
+save_table(
+  rq2,
+  "Table3_RQ2_Exposure_Cognition_Associations.csv"
+)
 print_table(rq2)
 ```
 
-## Table 5 — RQ3: Exposure / brain / cognition model components
 
-Five exposure-to-brain models and ten brain-to-cognition models, exactly as in the smoke-test specifications. These are not estimates of indirect effects and are **not a mediation analysis**. ICV is included for all models involving hippocampal volume.
+## Table 4 — RQ3a: Exposure and brain structure
 
-```{r rq3}
-rq3_list <- list()
+```{r rq3a-brain}
+rq3a_brain <- do.call(rbind, lapply(brain, function(v) {
+  pred <- c(
+    "Pilot_Group", "Age_mid", "Gender",
+    if (v == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol"
+  )
+
+  cbind(
+    data.frame(
+      Outcome = v,
+      t(add_descriptives(v)),
+      check.names = FALSE
+    ),
+    extract_fit(
+      v, pred, "Pilot_Group", "RQ3a_exposure_to_brain"
+    )[, c(
+      "N", "Estimate", "SE", "CI_low", "CI_high",
+      "P_value", "R_squared", "Status"
+    )]
+  )
+}))
+
+rq3a_brain$FDR_BH_four_cortical <- NA_real_
+
+ix <- rq3a_brain$Outcome != "Hippocampus_Bilateral_Vol"
+
+rq3a_brain$FDR_BH_four_cortical[ix] <-
+  p.adjust(rq3a_brain$P_value[ix], method = "BH")
+
+save_table(
+  rq3a_brain,
+  "Table4_RQ3a_Exposure_Brain_Associations.csv"
+)
+
+print_table(rq3a_brain)
+```
+
+
+## Table 5 — RQ3b: Brain structure and cognition
+
+```{r rq3b}
+rq3b_list <- list()
+
 for (b in brain) {
-  cov <- c("Age_mid", "Gender", if (b == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol")
-  rq3_list[[length(rq3_list) + 1]] <- extract_fit(
-    b, c("Pilot_Group", cov), "Pilot_Group", "RQ3_exposure_to_brain")
+
+  cov <- c(
+    "Age_mid",
+    "Gender",
+    if (b == "Hippocampus_Bilateral_Vol") "FS_IntraCranial_Vol"
+  )
+
   for (cog in c("PicSeq_AgeAdj", "Flanker_AgeAdj")) {
-    rq3_list[[length(rq3_list) + 1]] <- extract_fit(
-      cog, c(b, "Pilot_Group", cov), b, "RQ3_brain_to_cognition")
+    rq3b_list[[length(rq3b_list) + 1]] <- extract_fit(
+      cog,
+      c(b, "Pilot_Group", cov),
+      b,
+      "RQ3b_brain_to_cognition"
+    )
   }
 }
-rq3 <- do.call(rbind, rq3_list)
-save_table(rq3, "Table5_RQ3_model_components.csv")
-print_table(rq3)
+
+rq3b <- do.call(rbind, rq3b_list)
+
+save_table(
+  rq3b,
+  "Table5_RQ3b_Brain_Cognition_Associations.csv"
+)
+
+print_table(rq3b)
 ```
 
 ## Quality-control summary
 
 ```{r qc}
 qc <- data.frame(
-  Table = c("Table1_sample", "Table2_RQ1_cognition", "Table3_RQ1_brain", "Table4_RQ2", "Table5_RQ3"),
-  Rows = c(nrow(table1), nrow(rq1_cog), nrow(rq1_brain), nrow(rq2), nrow(rq3)),
-  Model_OK = c(NA_integer_, sum(rq1_cog$Status == "OK"),
-               sum(rq1_brain$Status == "OK"), sum(rq2$Status == "OK"), sum(rq3$Status == "OK"))
+  Table = c(
+    "Table1_sample",
+    "Table2_RQ1_cognition",
+    "Table3_RQ2",
+    "Table4_RQ3a",
+    "Table5_RQ3b"
+  ),
+  Rows = c(
+    nrow(table1),
+    nrow(rq1_cog),
+    nrow(rq2),
+    nrow(rq3a_brain),
+    nrow(rq3b)
+  ),
+  Model_OK = c(
+    NA_integer_,
+    sum(rq1_cog$Status == "OK"),
+    sum(rq2$Status == "OK"),
+    sum(rq3a_brain$Status == "OK"),
+    sum(rq3b$Status == "OK")
+  )
 )
-save_table(qc, "Table6_QC_summary.csv")
-writeLines(capture.output(sessionInfo()), file.path(outdir, "R_sessionInfo.txt"))
-print_table(qc)
 ```
 
 **Interpretation warning:** All effect estimates, p-values, and confidence intervals above are **methodological outputs from a non-inferential alcohol pilot**. Do not copy them into the main CONNECT-CAN cannabis study results. The main four-group cannabis contrasts, family dependency, cannabis exposure coding, and formal mediation methods still require separate testing.
